@@ -112,6 +112,8 @@ def latest_recording(channel: str, cookiefile: str | None = None, proxy: str | N
 def resolve_recording(url: str, max_height: int, cookiefile: str | None = None, proxy: str | None = None, channel: str = "") -> Stream:
     import yt_dlp
 
+    if url.split("?")[0].endswith(".mp4"):  # a direct file (the broadcaster's archive): read it as it is
+        return Stream(url.split("?")[0].rsplit("/", 1)[-1][:-4], url, {}, 0, False)
     if url == "latest":
         url = latest_recording(channel, cookiefile, proxy)
         log.info("latest recording: %s", url)
