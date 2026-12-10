@@ -31,6 +31,14 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Can the file be reached
+        if: inputs.mode == 'replay' && endsWith(inputs.url, '.mp4')
+        run: |
+          U="${{ inputs.url }}"
+          curl -sS -o /dev/null -w 'https plain: %{http_code} %{size_download}\n' -r 0-1000 "$U" || true
+          curl -sS -o /dev/null -w 'https UA+ref: %{http_code}\n' -r 0-1000 -A 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131 Safari/537.36' -e 'https://www.videonet.co.rs/' "$U" || true
+          curl -sS -o /dev/null -w 'http: %{http_code}\n' -r 0-1000 "${U/https:/http:}" || true
+          curl -sSI -A 'Mozilla/5.0' "$U" | head -15 || true
       - name: Build image
         run: docker build --platform linux/amd64 -t reader ./container
       - name: Tests inside the image
