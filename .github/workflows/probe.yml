@@ -51,7 +51,9 @@ jobs:
           YT_COOKIES: ${{ secrets.YT_COOKIES }}
         run: |
           set -o pipefail
-          docker run --rm -e YT_COOKIES -e SOURCE_URL="${{ inputs.url }}" -e START="${{ inputs.start }}" \
+          SRC="${{ inputs.url }}"; mkdir -p /tmp/v
+          case "$SRC" in *.mp4) curl -sSfL -o /tmp/v/in.mp4 "$SRC"; ls -la /tmp/v; SRC=/v/in.mp4;; esac
+          docker run --rm -v /tmp/v:/v:ro -e YT_COOKIES -e SOURCE_URL="$SRC" -e START="${{ inputs.start }}" \
             -e DURATION="${{ inputs.duration }}" reader | tee out.txt
           tail -1 out.txt | jq -c '{video, height, frames, seconds, n: (.segments|length)}' | sed 's/^/::notice title=replay::/'
           grep -E '^ +[0-9.]+ – ' out.txt | head -40 | sed 's/^/::notice title=segment::/' || true
