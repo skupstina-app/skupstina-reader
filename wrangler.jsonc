@@ -16,14 +16,19 @@
   "triggers": { "crons": ["* * * * *"] },
   "vars": {
     "PUSH_URL": "https://skupstina.app/api/live/speakers",
-    "YT_CHANNEL": "UCghngrfQwzJ4aaPZ-UgNIZQ"
+    "YT_CHANNEL": "UCghngrfQwzJ4aaPZ-UgNIZQ",
+    // one history worker: with 1 vCPU the live pass keeps priority (live alone uses ~0.1 vCPU)
+    "BACKFILL_WORKERS": "1"
   },
   "containers": [
     {
       "class_name": "Reader",
       "image": "./container/Dockerfile",
       "image_build_context": "./container",
-      "instance_type": "standard-3",
+      // Measured 18.11-18.12.2026: peak memory 633 MB (usually ~216 MB), peak CPU 1.6 vCPU only while two history
+      // workers ran, disk 760 MB. Memory is billed by size, so the smallest custom type (1 vCPU, 3 GiB) instead of
+      // standard-3 (2 vCPU, 8 GiB).
+      "instance_type": { "vcpu": 1, "memory_mib": 3072, "disk_mb": 6000 },
       "max_instances": 1
     }
   ],

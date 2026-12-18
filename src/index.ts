@@ -60,6 +60,7 @@ export interface Env {
   MAX_SPEECH?: string;
   MAX_HEIGHT?: string;
   OFFLINE_EXIT?: string;
+  BACKFILL_WORKERS?: string;
 }
 
 type Seg = { from: number; to: number | null; mp: number; talk?: number | null }; // talk: seconds with voice (null: no audio)
@@ -79,7 +80,7 @@ type Note = { at: number; live?: boolean | null; error?: string };
 
 const PASS = [
   "YT_CHANNEL", "YT_COOKIES", "YTDLP_PROXY", "REGION", "WHITE_THRESHOLD", "INTERVAL", "CONFIRM",
-  "MIN_CONFIDENCE", "TESS_LANGS", "TIME_OFFSET", "MAX_SPEECH", "MAX_HEIGHT", "OFFLINE_EXIT",
+  "MIN_CONFIDENCE", "TESS_LANGS", "TIME_OFFSET", "MAX_SPEECH", "MAX_HEIGHT", "OFFLINE_EXIT", "BACKFILL_WORKERS",
 ] as const;
 const PATH = "/api/live/speakers";
 const ID = "main";
@@ -234,8 +235,16 @@ export class Reader extends Container<Env> {
       const tl = await this.ctx.storage.get<Timeline>("tl");
       if (tl?.live && Date.now() - (tl.received ?? 0) < 30 * 60_000) live = null;
     }
-    // Unknown (YouTube's page can't be read from the Worker): start the container and let it check
-    // itself with yt-dlp; after it exits for lack of a stream, wait 5 minutes before trying again.
+    // Unknown (YouTube's page can't be read from the Worker): start the container only when there is a reason
+    // to think a stream is on: the reader saw it live in the last 30 minutes, or the site's YouTube Data API
+    // import (kanal.js, every 10 min, D1 yt_video) has a stream live now or scheduled to have started. Without
+    // this, every unreadable page started the container for 15 minutes for nothing (74 times in one week with no
+    // sitting, most of the monthly container bill). After it exits for lack of a stream, wait 5 minutes.
+    if (live === null) {
+      const tl = await this.ctx.storage.get<Timeline>("tl");
+      const recent = !!tl?.live && Date.now() - (tl.received ?? 0) < 30 * 60_000;
+      if (!recent && (await streamExpected(this.env.DB, Date.now())) === false) return "idle (unknown, nothing live or scheduled)";
+    }
     const lastStop = (await this.ctx.storage.get<Note>("lastStop"))?.at ?? 0;
     if (live === true || (live === null && Date.now() - lastStop > 5 * 60_000)) {
       await this.ctx.storage.put("lastStart", { at: Date.now(), live });
@@ -243,6 +252,25 @@ export class Reader extends Container<Env> {
       return "started";
     }
     return "idle";
+  }
+}
+
+/**
+ * Does the site's YouTube import say a stream is on? true: live now, or scheduled to start between 3 h ago and
+ * 10 min from now (a sitting often starts late); false: nothing; null: no answer (no database, query failed),
+ * which the caller treats like the old behaviour (start and let the container check), so a database hiccup can
+ * never keep a real sitting from being read.
+ */
+export async function streamExpected(db: D1Database | undefined, now: number): Promise<boolean | null> {
+  if (!db) return null;
+  try {
+    const row = await db
+      .prepare("SELECT 1 AS x FROM yt_video WHERE gone=0 AND (live='live' OR (live='upcoming' AND sched_start>=? AND sched_start<=?)) LIMIT 1")
+      .bind(new Date(now - 3 * 3600_000).toISOString(), new Date(now + 10 * 60_000).toISOString())
+      .first<{ x: number }>();
+    return !!row;
+  } catch {
+    return null;
   }
 }
 
